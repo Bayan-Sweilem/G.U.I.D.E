@@ -8,8 +8,6 @@ camera.start()
 reader = cv2.QRCodeDetector()
 last_checkpoint = ""
 
-print("Looking for checkpoints... (Ctrl+C to stop)")
-
 while True:
     picture = camera.capture_array()
     words, position, extra = reader.detectAndDecode(picture)
