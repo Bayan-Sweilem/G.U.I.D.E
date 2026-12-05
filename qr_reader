@@ -1,0 +1,19 @@
+import cv2
+from picamera2 import Picamera2
+
+camera = Picamera2()
+camera.configure(camera.create_preview_configuration(main={"format": "RGB888", "size": (640, 480)}))
+camera.start()
+
+reader = cv2.QRCodeDetector()
+last_checkpoint = ""
+
+print("Looking for checkpoints... (Ctrl+C to stop)")
+
+while True:
+    picture = camera.capture_array()
+    words, position, extra = reader.detectAndDecode(picture)
+
+    if words != "" and words != last_checkpoint:
+        print("Checkpoint:", words)
+        last_checkpoint = words
