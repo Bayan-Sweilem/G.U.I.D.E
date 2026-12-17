@@ -1,0 +1,57 @@
+import RPi.GPIO as GPIO
+import time
+
+SERVO_PIN = 25
+TRIG = 23
+ECHO = 24
+
+MIN_DUTY = 7.5   # left limit
+MAX_DUTY = 12.5  # right limit
+
+GPIO.setmode(GPIO.BCM)
+GPIO.setup(SERVO_PIN, GPIO.OUT)
+GPIO.setup(TRIG, GPIO.OUT, initial=GPIO.LOW)
+GPIO.setup(ECHO, GPIO.IN)
+
+pwm = GPIO.PWM(SERVO_PIN, 50)  # 50 Hz
+pwm.start(0)
+
+def set_angle(angle):  # 0 to 180
+    duty = MIN_DUTY + (MAX_DUTY - MIN_DUTY) * angle / 180
+    pwm.ChangeDutyCycle(duty)
+    time.sleep(0.5)
+
+def wait_while(level, timeout=0.1):
+    start = time.time()
+    while GPIO.input(ECHO) == level:
+        if time.time() - start > timeout:
+            return None
+    return time.time()
+
+def get_distance():  # in cm
+    GPIO.output(TRIG, True)
+    time.sleep(0.00001)  # 10 microsecond pulse
+    GPIO.output(TRIG, False)
+
+    pulse_start = wait_while(0)
+    pulse_end = wait_while(1)
+
+    if pulse_start is None or pulse_end is None:
+        return None
+    return (pulse_end - pulse_start) * 34300 / 2
+
+try:
+    time.sleep(2)  # let the sensor settle
+    while True:
+        for angle in (0, 90, 180):
+            set_angle(angle)
+            distance = get_distance()
+            if distance is None:
+                print(f"Angle {angle}: no echo")
+            else:
+                print(f"Angle {angle}: {distance:.2f} cm")
+except KeyboardInterrupt:
+    print("quitting")
+finally:
+    pwm.stop()
+    GPIO.cleanup()
