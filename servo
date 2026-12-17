@@ -1,0 +1,27 @@
+import RPi.GPIO as GPIO
+from time import sleep
+
+SERVO_PIN = 25
+MIN_DUTY = 7.5  
+MAX_DUTY = 12.5  
+
+GPIO.setmode(GPIO.BCM)
+GPIO.setup(SERVO_PIN, GPIO.OUT)
+
+pwm = GPIO.PWM(SERVO_PIN, 50) 
+pwm.start(0)
+
+def set_angle(angle): 
+    duty = MIN_DUTY + (MAX_DUTY - MIN_DUTY) * angle / 180
+    pwm.ChangeDutyCycle(duty)
+    sleep(0.5)
+try:
+    while True:
+        set_angle(0)   
+        set_angle(90)  
+        set_angle(180)  
+except KeyboardInterrupt:
+    print("quitting")
+finally:
+    pwm.stop()
+    GPIO.cleanup()
