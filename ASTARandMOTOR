@@ -1,0 +1,131 @@
+
+
+from time import sleep
+import RPi.GPIO as GPIO
+
+# motor pins
+ENA, IN1, IN2 = 18, 23, 24   # left
+ENB, IN3, IN4 = 13, 25, 16   # right
+
+GPIO.setmode(GPIO.BCM)
+for pin in [ENA, IN1, IN2, ENB, IN3, IN4]:
+    GPIO.setup(pin, GPIO.OUT)
+
+pwm_left = GPIO.PWM(ENA, 1000)
+pwm_right = GPIO.PWM(ENB, 1000)
+pwm_left.start(0)
+pwm_right.start(0)
+
+
+def set_speed(speed):
+    pwm_left.ChangeDutyCycle(speed)
+    pwm_right.ChangeDutyCycle(speed)
+
+
+def forward(speed):
+    GPIO.output(IN1, 1)
+    GPIO.output(IN2, 0)
+    GPIO.output(IN3, 1)
+    GPIO.output(IN4, 0)
+    set_speed(speed)
+
+
+def left(speed):
+    GPIO.output(IN1, 0)
+    GPIO.output(IN2, 1)
+    GPIO.output(IN3, 1)
+    GPIO.output(IN4, 0)
+    set_speed(speed)
+
+
+def right(speed):
+    GPIO.output(IN1, 1)
+    GPIO.output(IN2, 0)
+    GPIO.output(IN3, 0)
+    GPIO.output(IN4, 1)
+    set_speed(speed)
+
+
+def stop():
+    set_speed(0)
+
+
+# where everything is, x junction is (0,0)
+places = {'start': (0, -991.5), 'x': (0, 0),
+          '101': (1441.5, 0), '102': (3063, 0), '103': (1441.5, 0), '104': (631, 0),
+          '105': (-406, 0), '106': (-1082, 0), '107': (-2231.5, 0)}
+
+# which points are connected
+next_to = {'start': ['x'], 'x': ['start', '105', '104'],
+           '105': ['x', '106'], '106': ['105', '107'], '107': ['106'],
+           '104': ['x', '103'], '103': ['104', '101', '102'],
+           '101': ['103'], '102': ['103']}
+
+
+def distance(a, b):
+    return abs(places[a][0] - places[b][0]) + abs(places[a][1] - places[b][1])
+
+
+# A* : always try the most promising path first
+def astar(start, goal):
+    todo = [(distance(start, goal), 0, [start])]    # (total, so far, path)
+    visited = set()
+    while todo:
+        total, cost, path = min(todo)
+        todo.remove((total, cost, path))
+        here = path[-1]
+        if here == goal:
+            return path
+        if here not in visited:
+            visited.add(here)
+            for place in next_to[here]:
+                new = cost + distance(here, place)
+                todo.append((new + distance(place, goal), new, path + [place]))
+
+
+def move(action, speed, seconds):
+    action(speed)
+    sleep(seconds)
+    stop()
+    sleep(0.3)
+
+
+heading = 0   # 0 up, 90 right, 180 down, 270 left
+
+
+def face(direction):
+    global heading
+    turn = (direction - heading) % 360
+    if turn == 270:
+        move(left, 40, 0.7)                  # 0.7 sec is about 90 deg
+    elif turn:
+        move(right, 40, 0.7 * turn / 90)
+    heading = direction
+
+
+location = 'start'   # robot starts at the star
+
+try:
+    while True:
+        # door number comes from mosquitto_sub (see run command)
+        door = input().strip()
+        if door not in places or door in ('start', 'x'):
+            continue
+
+        path = astar(location, door)
+        print(path)
+
+        for a, b in zip(path, path[1:]):
+            if distance(a, b):
+                dx = places[b][0] - places[a][0]
+                face(90 if dx > 0 else 270 if dx < 0 else 0)
+                move(forward, 50, distance(a, b) / 100)   # need to calibrate 100
+
+        face(180 if door == '101' else 0)               # face the door
+        location = door
+finally:             # always stop the motors when the program ends
+    stop()
+    GPIO.cleanup()
+
+    #TERMINAL 1: mosquitto_sub -t robot/door | python3 robot_student.py
+    #TERMINAL 2:mosquitto_pub -t robot/door -m "10X"
