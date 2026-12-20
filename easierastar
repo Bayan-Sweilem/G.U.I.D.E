@@ -95,7 +95,7 @@ next_to = {
 }
 
 
-# Calculate distance between two places
+# Calculate distance
 
 def distance(a, b):
     return abs(places[a][0] - places[b][0]) + abs(places[a][1] - places[b][1])
@@ -134,7 +134,7 @@ def astar(start, goal):
     return None
 
 
-# Move the robot for a specific time
+# Move robot for a specific time
 
 def move(action, speed, seconds):
 
@@ -147,20 +147,14 @@ def move(action, speed, seconds):
     sleep(0.3)
 
 
-# Robot direction
+# Face a direction without using global
+
 # 0 = Up
 # 90 = Right
 # 180 = Down
 # 270 = Left
 
-heading = 0
-
-
-# Turn the robot to a direction
-
-def face(direction):
-
-    global heading
+def face(direction, heading):
 
     turn = (direction - heading) % 360
 
@@ -172,12 +166,13 @@ def face(direction):
 
         move(right, 40, 0.7 * turn / 90)
 
-    heading = direction
+    return direction
 
 
-# Initial robot location
+# Initial robot location and direction
 
 location = 'start'
+heading = 0
 
 
 try:
@@ -185,14 +180,13 @@ try:
     while True:
 
         # Receive door number from MQTT
-        # Using mosquitto_sub as explained in Lecture 09
 
         door = input().strip()
 
         if door not in places or door in ('start', 'x'):
             continue
 
-        # Find the path to the requested door
+        # Find the path
 
         path = astar(location, door)
 
@@ -211,19 +205,28 @@ try:
                 dx = places[b][0] - places[a][0]
 
                 if dx > 0:
-                    face(90)
+
+                    heading = face(90, heading)
 
                 elif dx < 0:
-                    face(270)
+
+                    heading = face(270, heading)
 
                 else:
-                    face(0)
+
+                    heading = face(0, heading)
 
                 move(forward, 50, distance(a, b) / 100)
 
         # Face the door
 
-        face(180 if door == '101' else 0)
+        if door == '101':
+
+            heading = face(180, heading)
+
+        else:
+
+            heading = face(0, heading)
 
         # Update current location
 
