@@ -1,0 +1,252 @@
+
+from time import sleep
+import RPi.GPIO as GPIO
+
+
+# Motor pins
+ENA, IN1, IN2 = 18, 23, 24
+ENB, IN3, IN4 = 13, 25, 16
+
+
+# GPIO setup
+GPIO.setmode(GPIO.BCM)
+
+for pin in [ENA, IN1, IN2, ENB, IN3, IN4]:
+    GPIO.setup(pin, GPIO.OUT)
+
+
+# PWM setup
+pwm_left = GPIO.PWM(ENA, 1000)
+pwm_right = GPIO.PWM(ENB, 1000)
+
+pwm_left.start(0)
+pwm_right.start(0)
+
+
+# Set motor speed
+def set_speed(speed):
+    pwm_left.ChangeDutyCycle(speed)
+    pwm_right.ChangeDutyCycle(speed)
+
+
+# Move forward
+def forward(speed):
+    GPIO.output(IN1, 1)
+    GPIO.output(IN2, 0)
+    GPIO.output(IN3, 1)
+    GPIO.output(IN4, 0)
+
+    set_speed(speed)
+
+
+# Turn left
+def left(speed):
+    GPIO.output(IN1, 0)
+    GPIO.output(IN2, 1)
+    GPIO.output(IN3, 1)
+    GPIO.output(IN4, 0)
+
+    set_speed(speed)
+
+
+# Turn right
+def right(speed):
+    GPIO.output(IN1, 1)
+    GPIO.output(IN2, 0)
+    GPIO.output(IN3, 0)
+    GPIO.output(IN4, 1)
+
+    set_speed(speed)
+
+
+# Stop motors
+def stop():
+    set_speed(0)
+
+
+# Coordinates of places
+# X junction = (0, 0)
+
+places = {
+    'start': (0, -991.5),
+    'x': (0, 0),
+    '101': (1441.5, 0),
+    '102': (3063, 0),
+    '103': (1441.5, 0),
+    '104': (631, 0),
+    '105': (-406, 0),
+    '106': (-1082, 0),
+    '107': (-2231.5, 0)
+}
+
+
+# Connections between places
+
+next_to = {
+    'start': ['x'],
+    'x': ['start', '105', '104'],
+    '105': ['x', '106'],
+    '106': ['105', '107'],
+    '107': ['106'],
+    '104': ['x', '103'],
+    '103': ['104', '101', '102'],
+    '101': ['103'],
+    '102': ['103']
+}
+
+
+# Calculate distance between two places
+
+def distance(a, b):
+    return abs(places[a][0] - places[b][0]) + abs(places[a][1] - places[b][1])
+
+
+# A* pathfinding algorithm
+
+def astar(start, goal):
+
+    todo = [(distance(start, goal), 0, [start])]
+
+    visited = set()
+
+    while todo:
+
+        total, cost, path = min(todo)
+        todo.remove((total, cost, path))
+
+        here = path[-1]
+
+        if here == goal:
+            return path
+
+        if here not in visited:
+
+            visited.add(here)
+
+            for place in next_to[here]:
+
+                new_cost = cost + distance(here, place)
+
+                new_total = new_cost + distance(place, goal)
+
+                todo.append((new_total, new_cost, path + [place]))
+
+    return None
+
+
+# Move the robot for a specific time
+
+def move(action, speed, seconds):
+
+    action(speed)
+
+    sleep(seconds)
+
+    stop()
+
+    sleep(0.3)
+
+
+# Robot direction
+# 0 = Up
+# 90 = Right
+# 180 = Down
+# 270 = Left
+
+heading = 0
+
+
+# Turn the robot to a direction
+
+def face(direction):
+
+    global heading
+
+    turn = (direction - heading) % 360
+
+    if turn == 270:
+
+        move(left, 40, 0.7)
+
+    elif turn:
+
+        move(right, 40, 0.7 * turn / 90)
+
+    heading = direction
+
+
+# Initial robot location
+
+location = 'start'
+
+
+try:
+
+    while True:
+
+        # Receive door number from MQTT
+        # Using mosquitto_sub as explained in Lecture 09
+
+        door = input().strip()
+
+        if door not in places or door in ('start', 'x'):
+            continue
+
+        # Find the path to the requested door
+
+        path = astar(location, door)
+
+        if path is None:
+            print("No path found")
+            continue
+
+        print(path)
+
+        # Move through the path
+
+        for a, b in zip(path, path[1:]):
+
+            if distance(a, b):
+
+                dx = places[b][0] - places[a][0]
+
+                if dx > 0:
+                    face(90)
+
+                elif dx < 0:
+                    face(270)
+
+                else:
+                    face(0)
+
+                move(forward, 50, distance(a, b) / 100)
+
+        # Face the door
+
+        face(180 if door == '101' else 0)
+
+        # Update current location
+
+        location = door
+
+
+except KeyboardInterrupt:
+
+    print("Program stopped")
+
+
+finally:
+
+    stop()
+
+    pwm_left.stop()
+    pwm_right.stop()
+
+    GPIO.cleanup()
+
+
+# TERMINAL 1:
+# mosquitto_sub -t robot/door | python3 robot_student.py
+
+# TERMINAL 2:
+# mosquitto_pub -t robot/door -m "101"
