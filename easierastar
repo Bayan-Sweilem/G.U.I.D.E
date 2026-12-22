@@ -201,7 +201,7 @@ except KeyboardInterrupt:
     GPIO.cleanup()
 
 # TERMINAL 1:
-# mosquitto_sub -t robot/door | python3 robot_student.py
+# mosquitto_sub -t robot/door | python3 easierastar.py
 
 # TERMINAL 2:
-# mosquitto_pub -t robot/door -m "101"
+# mosquitto_pub -t robot/door -m "10X"
