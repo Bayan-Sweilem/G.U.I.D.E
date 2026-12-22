@@ -1,252 +1,204 @@
 
-from time import sleep
-import RPi.GPIO as GPIO
+import math
+import queue
+import RPi.GPIO as GPIO 
+import time
 
-
-# Motor pins
+GPIO.setmode(GPIO.BCM)
 ENA, IN1, IN2 = 18, 23, 24
 ENB, IN3, IN4 = 13, 25, 16
+GPIO.setup(IN1, GPIO.OUT)
+GPIO.setup(IN2, GPIO.OUT)
+GPIO.setup(ENA, GPIO.OUT)
 
+GPIO.setup(IN3, GPIO.OUT)
+GPIO.setup(IN4, GPIO.OUT)
+GPIO.setup(ENB, GPIO.OUT)
 
-# GPIO setup
-GPIO.setmode(GPIO.BCM)
-
-for pin in [ENA, IN1, IN2, ENB, IN3, IN4]:
-    GPIO.setup(pin, GPIO.OUT)
-
-
-# PWM setup
+# control motor speed
 pwm_left = GPIO.PWM(ENA, 1000)
 pwm_right = GPIO.PWM(ENB, 1000)
-
 pwm_left.start(0)
 pwm_right.start(0)
 
-
-# Set motor speed
 def set_speed(speed):
     pwm_left.ChangeDutyCycle(speed)
     pwm_right.ChangeDutyCycle(speed)
 
-
-# Move forward
 def forward(speed):
-    GPIO.output(IN1, 1)
-    GPIO.output(IN2, 0)
-    GPIO.output(IN3, 1)
-    GPIO.output(IN4, 0)
-
+    GPIO.output(IN1, GPIO.HIGH)
+    GPIO.output(IN2, GPIO.LOW)
+    GPIO.output(IN3, GPIO.HIGH)
+    GPIO.output(IN4, GPIO.LOW)
     set_speed(speed)
 
+def backward(speed):
+    GPIO.output(IN1, GPIO.LOW)
+    GPIO.output(IN2, GPIO.HIGH)
+    GPIO.output(IN3, GPIO.LOW)
+    GPIO.output(IN4, GPIO.HIGH)
+    set_speed(speed)
 
-# Turn left
 def left(speed):
-    GPIO.output(IN1, 0)
-    GPIO.output(IN2, 1)
-    GPIO.output(IN3, 1)
-    GPIO.output(IN4, 0)
-
+    GPIO.output(IN1, GPIO.LOW)
+    GPIO.output(IN2, GPIO.HIGH)
+    GPIO.output(IN3, GPIO.HIGH)
+    GPIO.output(IN4, GPIO.LOW)
     set_speed(speed)
 
-
-# Turn right
 def right(speed):
-    GPIO.output(IN1, 1)
-    GPIO.output(IN2, 0)
-    GPIO.output(IN3, 0)
-    GPIO.output(IN4, 1)
-
+    GPIO.output(IN1, GPIO.HIGH)
+    GPIO.output(IN2, GPIO.LOW)
+    GPIO.output(IN3, GPIO.LOW)
+    GPIO.output(IN4, GPIO.HIGH)
     set_speed(speed)
 
-
-# Stop motors
 def stop():
     set_speed(0)
 
+# graph representation of the map
+place={ #where every point is in physical space
+    'start': (0, -991.5), 'x': (0, 0),
+         '101': (1441.5, 0), '102': (3063, 0), '103': (1441.5, 0), '104': (631, 0),
+         '105': (-406, 0), '106': (-1082, 0), '107': (-2231.5, 0)
+         }
 
-# Coordinates of places
-# X junction = (0, 0)
+nextTo={ #which points are directly connected without walking through walls
+    'start': ['x'], 'x': ['start', '105', '104'],
+          '105': ['x', '106'], '106': ['105', '107'], '107': ['106'],
+          '104': ['x', '103'], '103': ['104', '101', '102'],
+          '101': ['103'], '102': ['103']
+          }
 
-places = {
-    'start': (0, -991.5),
-    'x': (0, 0),
-    '101': (1441.5, 0),
-    '102': (3063, 0),
-    '103': (1441.5, 0),
-    '104': (631, 0),
-    '105': (-406, 0),
-    '106': (-1082, 0),
-    '107': (-2231.5, 0)
-}
+def find_path(startNode, goal):
+    # Calc heuristic
+    h={}
+    for i in place:
+        h[i]=math.dist(place[i],place[goal])
 
+    # A star search
+    openList=queue.PriorityQueue()
+    openList.put((h[startNode], startNode))
+    closedList=[]
+    costSoFar={startNode: 0}
+    parent={startNode: None}
 
-# Connections between places
+    while not openList.empty():
+        f,curr=openList.get()
+        if curr in closedList:
+            continue
+        closedList.append(curr)
 
-next_to = {
-    'start': ['x'],
-    'x': ['start', '105', '104'],
-    '105': ['x', '106'],
-    '106': ['105', '107'],
-    '107': ['106'],
-    '104': ['x', '103'],
-    '103': ['104', '101', '102'],
-    '101': ['103'],
-    '102': ['103']
-}
+        if curr==goal:
+            break
 
+        for neighbour in nextTo[curr]:
+            if neighbour in closedList:
+                continue
+            cost=math.dist(place[curr], place[neighbour])
+            tempCost=costSoFar[curr]+cost
 
-# Calculate distance
+            if neighbour not in costSoFar or tempCost < costSoFar[neighbour]:
+                costSoFar[neighbour]=tempCost
+                parent[neighbour]=curr
+                f_new =tempCost +h[neighbour]
+                openList.put((f_new, neighbour))
 
-def distance(a, b):
-    return abs(places[a][0] - places[b][0]) + abs(places[a][1] - places[b][1])
+    # backtrack
+    path=[]
+    node=goal
+    while node is not None:
+        path.append(node)
+        node=parent[node]
+    path.reverse()
 
+    print("Path:", path)
+    print("Total distance:", costSoFar[goal])
+    return path
 
-# A* pathfinding algorithm
-
-def astar(start, goal):
-
-    todo = [(distance(start, goal), 0, [start])]
-
-    visited = set()
-
-    while todo:
-
-        total, cost, path = min(todo)
-        todo.remove((total, cost, path))
-
-        here = path[-1]
-
-        if here == goal:
-            return path
-
-        if here not in visited:
-
-            visited.add(here)
-
-            for place in next_to[here]:
-
-                new_cost = cost + distance(here, place)
-
-                new_total = new_cost + distance(place, goal)
-
-                todo.append((new_total, new_cost, path + [place]))
-
-    return None
-
-
-# Move robot for a specific time
-
-def move(action, speed, seconds):
-
-    action(speed)
-
-    sleep(seconds)
-
-    stop()
-
-    sleep(0.3)
-
-
-# Face a direction without using global
-
-# 0 = Up
-# 90 = Right
-# 180 = Down
-# 270 = Left
-
-def face(direction, heading):
-
-    turn = (direction - heading) % 360
-
-    if turn == 270:
-
-        move(left, 40, 0.7)
-
-    elif turn:
-
-        move(right, 40, 0.7 * turn / 90)
-
-    return direction
-
-
-# Initial robot location and direction
-
-location = 'start'
-heading = 0
-
-
+startNode = 'start'
 try:
-
     while True:
-
-        # Receive door number from MQTT
-
-        door = input().strip()
-
-        if door not in places or door in ('start', 'x'):
+        print(f"Robot is at '{startNode}'.")
+        userRoom = input().strip()
+        if userRoom not in place:
+            print("Invalid room number")
             continue
 
-        # Find the path
+        path=find_path(startNode, userRoom)
 
-        path = astar(location, door)
+        facing = 'toward'   # robot starts facing up toward 'x'
 
-        if path is None:
-            print("No path found")
-            continue
+        for i in range(len(path) - 1):
+            now=path[i]
+            nxt=path[i+1]
+            x1,y1=place[now]
+            x2,y2=place[nxt]
 
-        print(path)
+            #check which way the next point is and how far
+            if x2>x1:
+                go='right'
+                dist=x2-x1
+            elif x2<x1:
+                go='left'
+                dist=x1-x2
+            elif y2>y1:
+                go='toward'
+                dist=y2-y1
+            elif y2<y1:
+                go='down'
+                dist=y1-y2
+            else:
+                continue   # same spot like 103 & 101
 
-        # Move through the path
+            # turn if needed
+            if facing=='toward' and go=='right':
+                right(40)
+                time.sleep(0.7)
+            elif facing=='toward' and go=='left':
+                left(40)
+                time.sleep(0.7)
+            elif facing=='down' and go=='right':
+                left(40)
+                time.sleep(0.7)
+            elif facing=='down' and go=='left':
+                right(40)
+                time.sleep(0.7)
+            elif facing=='right' and go=='down':
+                right(40)
+                time.sleep(0.7)
+            elif facing=='right' and go=='toward':
+                left(40)
+                time.sleep(0.7)
+            elif facing=='left' and go=='down':
+                left(40)
+                time.sleep(0.7)
+            elif facing=='left'and go=='toward':
+                right(40)
+                time.sleep(0.7)
+            elif facing != go:
+                #turning around 180 degrees
+                right(40)
+                time.sleep(1.4)
 
-        for a, b in zip(path, path[1:]):
+            stop()
+            time.sleep(0.2)
+            facing=go
 
-            if distance(a, b):
+            # drive forward
+            forward(50)
+            time.sleep(dist/500)   # we gonna change 500 after testing our robot speed
+            stop()
+            time.sleep(0.2)
 
-                dx = places[b][0] - places[a][0]
-
-                if dx > 0:
-
-                    heading = face(90, heading)
-
-                elif dx < 0:
-
-                    heading = face(270, heading)
-
-                else:
-
-                    heading = face(0, heading)
-
-                move(forward, 50, distance(a, b) / 100)
-
-        # Face the door
-
-        if door == '101':
-
-            heading = face(180, heading)
-
-        else:
-
-            heading = face(0, heading)
-
-        # Update current location
-
-        location = door
-
+        startNode=userRoom #update startNode to the goal we just reached
 
 except KeyboardInterrupt:
-
-    print("Program stopped")
-
-
-finally:
-
+    print("quitting")
     stop()
-
     pwm_left.stop()
     pwm_right.stop()
-
     GPIO.cleanup()
-
 
 # TERMINAL 1:
 # mosquitto_sub -t robot/door | python3 robot_student.py
