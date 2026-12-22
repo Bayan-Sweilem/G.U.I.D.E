@@ -1,0 +1,54 @@
+
+import math
+import queue
+
+place={'start': (0, -991.5), 'x': (0, 0),
+          '101': (1441.5, 0), '102': (3063, 0), '103': (1441.5, 0), '104': (631, 0),
+          '105': (-406, 0), '106': (-1082, 0), '107': (-2231.5, 0)}
+
+nextTo={'start': ['x'], 'x': ['start', '105', '104'],
+           '105': ['x', '106'], '106': ['105', '107'], '107': ['106'],
+           '104': ['x', '103'], '103': ['104', '101', '102'],
+           '101': ['103'], '102': ['103']}
+
+startNode=room
+goal=userRoom
+
+#Calc heuristic
+h={}
+for i in place:
+    h[i]=math.dist(place[i], place[goal])
+
+#A star search
+openList=queue.PriorityQueue()
+openList.put((h[startNode], startNode))
+closedList=[]
+newCost={startNode: 0}
+parent={startNode: None}
+while not openList.empty():
+    f,curr=openList.get()
+    if curr in closedList:
+        continue
+    closedList.append(curr)
+    if curr == goal:
+        break
+    for neighbour in nextTo[curr]:
+        if neighbour in closedList:
+            continue
+        cost=math.dist(place[curr],place[neighbour])
+        g_new=newCost[curr]+cost
+        if neighbour not in newCost or g_new < newCost[neighbour]:
+            newCost[neighbour]=g_new
+            parent[neighbour]=curr
+            f_new=g_new+h[neighbour]
+            openList.put((f_new,neighbour))
+
+#backtrack
+path=[]
+node=goal
+while node is not None:
+    path.append(node)
+    node=parent[node]
+path.reverse()
+print("Path ",path)
+print("Total distance ",newCost[goal])
