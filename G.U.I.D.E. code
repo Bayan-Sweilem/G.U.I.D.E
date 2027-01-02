@@ -1,0 +1,187 @@
+import math
+import queue
+import RPi.GPIO as GPIO
+import time
+
+GPIO.setmode(GPIO.BCM)
+ENA=18
+IN1=23
+IN2 =24
+ENB=13
+IN3=25
+IN4=16
+
+GPIO.setup(IN1,GPIO.OUT)
+GPIO.setup(IN2,GPIO.OUT)
+GPIO.setup(ENA,GPIO.OUT)
+GPIO.setup(IN3,GPIO.OUT)
+GPIO.setup(IN4,GPIO.OUT)
+GPIO.setup(ENB,GPIO.OUT)
+
+pwmLeft = GPIO.PWM(ENA, 1000)
+pwmRight = GPIO.PWM(ENB, 1000)
+pwmLeft.start(0)
+pwmRight.start(0)
+
+def SETspeed(speed):
+    pwmLeft.ChangeDutyCycle(speed)
+    pwmRight.ChangeDutyCycle(speed)
+def forward(speed):
+    GPIO.output(IN1,GPIO.HIGH)
+    GPIO.output(IN2,GPIO.LOW)
+    GPIO.output(IN3,GPIO.HIGH)
+    GPIO.output(IN4,GPIO.LOW)
+    SETspeed(speed)
+def backward(speed):
+    GPIO.output(IN1,GPIO.LOW)
+    GPIO.output(IN2,GPIO.HIGH)
+    GPIO.output(IN3,GPIO.LOW)
+    GPIO.output(IN4,GPIO.HIGH)
+    SETspeed(speed)
+def left(speed):
+    GPIO.output(IN1,GPIO.HIGH)
+    GPIO.output(IN2,GPIO.LOW)
+    GPIO.output(IN3,GPIO.LOW)
+    GPIO.output(IN4,GPIO.HIGH)
+    SETspeed(speed)
+def right(speed):
+    GPIO.output(IN1,GPIO.LOW)
+    GPIO.output(IN2,GPIO.HIGH)
+    GPIO.output(IN3,GPIO.HIGH)
+    GPIO.output(IN4,GPIO.LOW)
+    SETspeed(speed)
+def stop():
+    GPIO.output(IN1,GPIO.LOW)
+    GPIO.output(IN2,GPIO.LOW)
+    GPIO.output(IN3,GPIO.LOW)
+    GPIO.output(IN4,GPIO.LOW)
+    SETspeed(0)
+#place is the position for each node & next to which nodes are connected directly to each node
+place={'start':(0,-991.5),'x':(0,0),'101':(1441.5,0),'102':(3063,0),'103':(1441.5, 0),'104':(631,0),'105':(-406,0),'106':(-1030,0),'107':(-2200.5,0)}
+nextTo={'start':['x'],'x':['start','105','104'],'105':['x','106'],'106':['105','107'],'107':['106'],'104':['x','103'],'103':['104','101','102'],'101':['103'],'102':['103']}
+
+def FindPath(startNode,goal):
+    h ={i:math.dist(place[i],place[goal]) for i in place} #calc the heuristic and it stores the euclidean from i to the goal 
+    openList=queue.PriorityQueue()
+    openList.put((h[startNode],startNode))
+    closedList=[]
+    costSoFar={startNode:0}
+    parent={startNode:None}
+
+    while not openList.empty():
+        f,curr=openList.get()
+        if curr in closedList:
+            continue
+        closedList.append(curr)
+
+        if curr==goal:
+            break
+
+        for neighbour in nextTo[curr]:
+            if neighbour in closedList:
+                continue
+            cost=math.dist(place[curr],place[neighbour])
+            tempCost=costSoFar[curr]+cost
+
+            if neighbour not in costSoFar or tempCost < costSoFar[neighbour]:
+                costSoFar[neighbour]=tempCost
+                parent[neighbour]=curr
+                f_new=tempCost+h[neighbour]
+                openList.put((f_new,neighbour))
+
+    path=[]
+    node=goal
+    while node is not None: #walk backwards from goal to start
+        path.append(node)
+        node=parent[node]
+    path.reverse()
+
+    print("path:", path)
+    print("total dist:", costSoFar[goal])
+    return path
+
+startNode ='start'
+facing ='toward'
+
+try:
+    while True:
+        print(f"G.I.U.D.E is at '{startNode}'")
+        userRoom=input().strip()
+        if userRoom not in place:
+            print("ERROR cant find room number")
+            continue
+
+        path=find_path(startNode, userRoom)
+
+        # Merge any steps has the same direction 
+        mergedSteps=[]
+        for i in range(len(path) - 1):
+            x1,y1=place[path[i]]
+            x2, y2=place[path[i+1]]
+
+            if x2>x1:
+                go='right'
+                dist=x2 - x1
+            elif x2 < x1:
+                go='left'
+                dist= x1 - x2
+            elif y2 > y1:
+                go='toward'
+                dist=y2 - y1
+            elif y2 < y1:
+                go='down'
+                dist=y1 - y2
+            else:
+                continue
+
+            if mergedSteps and mergedSteps[-1][0] == go:
+                mergedSteps[-1][1]+=dist
+            else:
+                mergedSteps.append([go, dist])
+
+        # Execute each merged straight segment
+        for go, dist in mergedSteps:
+            if facing=='toward' and go=='right':
+                right(60)
+                time.sleep(0.5)
+            elif facing=='toward' and go=='left':
+                left(60)
+                time.sleep(0.5)
+            elif facing=='down' and go=='right':
+                left(60)
+                time.sleep(0.5)
+            elif facing=='down' and go=='left':
+                right(60)
+                time.sleep(0.5)
+            elif facing=='right' and go=='down':
+                right(60)
+                time.sleep(0.5)
+            elif facing=='right' and go == 'toward':
+                left(60)
+                time.sleep(0.5)
+            elif facing=='left' and go=='down':
+                left(60)
+                time.sleep(0.5)
+            elif facing=='left' and go=='toward':
+                right(60)
+                time.sleep(0.5)
+            elif facing != go:
+                right(60)
+                time.sleep(1.4)
+
+            stop()
+            time.sleep(0.2)
+            facing=go
+
+            dTime = 1.36+(dist/100)*1.09 #driving time 
+            print("driving:", go, "distance:", dist, "cm and time:", dTime, "sec")
+            forward(75)
+            time.sleep(drive_time)
+            stop()
+            time.sleep(0.2)
+
+        startNode=userRoom
+
+except KeyboardInterrupt:
+    print("quitting")
+
